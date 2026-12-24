@@ -36,6 +36,7 @@ static void handleCalibrationStatus(AsyncWebServerRequest *request);
 static void handleCalibrationTare(AsyncWebServerRequest *request);
 static void handleCalibrationApply(AsyncWebServerRequest *request);
 static void handleCalibrationClear(AsyncWebServerRequest *request);
+static void handlePressureCalibration(AsyncWebServerRequest *request);
 
 static bool restartAfterUpdate = false;
 static uint32_t restartRequestedAt = 0;
@@ -73,6 +74,7 @@ void webBegin()
     server.on("/api/calibration/tare", HTTP_POST, handleCalibrationTare);
     server.on("/api/calibration/apply", HTTP_POST, handleCalibrationApply);
     server.on("/api/calibration/clear", HTTP_POST, handleCalibrationClear);
+    server.on("/pressure/calibrate", HTTP_POST, handlePressureCalibration);
     wifiSetupRegisterRoutes(server);
 
     server.begin();
@@ -301,7 +303,7 @@ static void handleSettings(AsyncWebServerRequest *request)
 {
     String html;
 
-    html.reserve(5000);
+    html.reserve(12000);
 
     html += "<!DOCTYPE html>";
     html += "<html>";
@@ -478,6 +480,23 @@ static void handleSettings(AsyncWebServerRequest *request)
             html += "</div>";
         }
 
+        if (isPressureFeatureEnabled(i))
+        {
+            html += "<section class='pressure' data-index='" + String(i) + "'>";
+            html += R"rawliteral(
+<h3>Kalibrer trykksensor</h3>
+<p>Trykk nå: <strong class="reading">--</strong> bar</p>
+<p>Avlast sensoren til 0 bar. Vent til målingen er stabil, og registrer nullpunktet.</p>
+<button type="button" class="zero">1. Registrer 0 bar</button>
+<p>Sett et kjent trykk, gjerne rundt 1 bar. Vent til trykket er stabilt og skriv inn det manometeret viser.</p>
+<label>Manometer (bar)
+<input class="reference" type="text" inputmode="decimal" placeholder="1,00" maxlength="8">
+</label>
+<button type="button" class="apply" disabled>2. Kalibrer og lagre</button>
+<p class="result" role="status">Begge punktene lagres i steg 2.</p>
+</section>
+)rawliteral";
+        }
         html += "</div>";
     }
 
@@ -516,6 +535,40 @@ async function applyCalibration(index) {
   }
 }
 
+document.querySelectorAll('.pressure').forEach(panel => {
+  const index = panel.dataset.index;
+  const zero = panel.querySelector('.zero');
+  const apply = panel.querySelector('.apply');
+  const result = panel.querySelector('.result');
+  let zeroMv = null;
+  async function calibrate(captureZero) {
+    zero.disabled = apply.disabled = true;
+    if (captureZero) zeroMv = null;
+    try {
+      const values = {index};
+      if (!captureZero) {
+        values.zeroMv = zeroMv;
+        values.bar = panel.querySelector('.reference').value.trim().replace(',', '.');
+      }
+      const data = await post('/pressure/calibrate', values);
+      if (captureZero) {
+        zeroMv = data.zeroMv;
+        result.textContent = 'Nullpunkt registrert. Sett kjent trykk og fullfør steg 2.';
+      } else {
+        zeroMv = null;
+        result.textContent = 'Trykkalibrering lagret for fat ' + (Number(index) + 1) + '.';
+      }
+    } catch (error) {
+      result.textContent = error.message;
+    } finally {
+      zero.disabled = false;
+      apply.disabled = zeroMv === null;
+    }
+  }
+  zero.onclick = () => calibrate(true);
+  apply.onclick = () => calibrate(false);
+});
+
 async function refreshCalibration() {
   try {
     const response = await fetch(
@@ -532,6 +585,11 @@ async function refreshCalibration() {
       throw new Error('ugyldig svar fra ESP32');
 
     data.scales.forEach(scale => {
+      const reading = document.querySelector('.pressure[data-index="' + scale.index + '"] .reading');
+      if (reading) {
+        reading.textContent = Number.isFinite(scale.pressureBar)
+          ? scale.pressureBar.toFixed(3).replace('.', ',') : '--';
+      }
       const el = document.getElementById('cal-status-' + scale.index);
       if (!el) return;
       const messages = {
@@ -585,7 +643,7 @@ refreshCalibration();
 </script>
 )rawliteral";
 
-    html += "<a href='/wifi'>Endre WiFi</a>";
+    html += "<a href='/wifi'>Setup</a>";
     html += "<button type='button' style='background:#d35454' onclick='restartDevice()'>Start KegSense på nytt</button>";
     html += "<a href='/update'>Oppdater firmware</a>";
     html += "<a href='/'>⬅ Tilbake til dashboard</a>";
@@ -911,6 +969,45 @@ static void sendCalibrationError(AsyncWebServerRequest *request, int code, const
     request->send(code, "application/json", json);
 }
 
+static bool readPressureValue(AsyncWebServerRequest *request, const char* name, float& value)
+{
+    if (!request->hasParam(name, true))
+        return false;
+    const String input = request->getParam(name, true)->value();
+    char* end = nullptr;
+    value = strtof(input.c_str(), &end);
+    return end != input.c_str() && *end == '\0' && isfinite(value);
+}
+
+static void handlePressureCalibration(AsyncWebServerRequest *request)
+{
+    size_t index;
+    if (!readScaleIndex(request, index) || index >= getActiveKegCount() ||
+        request->getParam("index", true)->value() != String(index) ||
+        !isPressureFeatureEnabled(index))
+        return sendCalibrationError(request, 400, "Velg et aktivt fat med trykksensor.");
+
+    const float mv = getPressureSensorMv(index);
+    if (!isfinite(mv))
+        return sendCalibrationError(request, 409, "Mangler måling. Sjekk sensoren og prøv igjen.");
+
+    if (!request->hasParam("bar", true))
+    {
+        if (mv > 750.0f)
+            return sendCalibrationError(request, 409, "Avlast sensoren til 0 bar og vent til målingen er stabil.");
+        request->send(200, "application/json", String("{\"zeroMv\":") + String(mv, 3) + "}");
+        return;
+    }
+
+    float bar, zeroMv;
+    if (!readPressureValue(request, "bar", bar) || bar < 0.1f || bar > 5.0f)
+        return sendCalibrationError(request, 400, "Oppgi et kjent trykk mellom 0,1 og 5 bar.");
+    if (!readPressureValue(request, "zeroMv", zeroMv) || zeroMv > 750.0f ||
+        !savePressureCalibration(index, zeroMv, mv, bar))
+        return sendCalibrationError(request, 409, "Kunne ikke lagre. Sjekk trykket og registrer begge punktene på nytt.");
+    request->send(200, "application/json", "{}");
+}
+
 static void handleCalibrationStatus(AsyncWebServerRequest *request)
 {
     JsonDocument doc;
@@ -924,6 +1021,8 @@ static void handleCalibrationStatus(AsyncWebServerRequest *request)
         scale["online"] = isScaleOnline(i);
         scale["state"] = getScaleCalibrationState(i);
         scale["result"] = getScaleCalibrationResult(i);
+        if (isPressureFeatureEnabled(i))
+            scale["pressureBar"] = getPressureBar(i);
     }
 
     String json;

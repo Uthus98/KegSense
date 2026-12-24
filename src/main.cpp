@@ -23,10 +23,10 @@ void setup()
     settingsBegin();
     weightBegin();
     wifiSetupBegin();
+    pressureBegin();
     webBegin();
     historyBegin();
     temperatureBegin();
-    pressureBegin();
     remoteBegin();
 }
 
