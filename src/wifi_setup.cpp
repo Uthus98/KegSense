@@ -16,6 +16,25 @@ namespace
     DNSServer dnsServer;
     Preferences wifiPreferences;
     bool portalActive = false;
+    bool directActive = false;
+
+    String directName()
+    {
+        char name[16];
+        snprintf(name, sizeof(name), "KegSense-%06X",
+                 static_cast<unsigned>(ESP.getEfuseMac() >> 24) & 0xffffff);
+        return name;
+    }
+
+    bool validApPassword(const String& password)
+    {
+        if (password.length() < 8 || password.length() > 63)
+            return false;
+        for (size_t i = 0; i < password.length(); ++i)
+            if (password[i] < 33 || password[i] > 126)
+                return false;
+        return true;
+    }
     bool restartPending = false;
     uint32_t restartAt = 0;
 
@@ -92,7 +111,17 @@ namespace
         }
 
         page += F("<p class='note'>Velg nettverk og funksjonene denne KegSense-enheten skal bruke. Valgene lagres og kan endres senere.</p>");
-        page += F("<form method='post' action='/wifi/save'><label>WiFi-nettverk</label><select name='ssid' required>");
+        page += F("<form method='post' action='/wifi/save'><label>Tilkobling</label><select name='mode' id='mode'>");
+        page += F("<option value='home'>Hjemme-WiFi</option><option value='direct'");
+        const String apPassword = wifiPreferences.getString("ap_pass", "");
+        if (directActive || (portalActive && !wifiPreferences.isKey("ssid")))
+            page += F(" selected");
+        page += F(">Direkte tilkobling</option></select><div id='direct'><p class='note'>Koble til ");
+        page += directName();
+        page += F(" og åpne http://kegsense.local eller http://192.168.4.1. Cloudflare Remote krever internettilgang.</p>");
+        page += F("<label>Passord for KegSense-nettverket</label><input type='password' name='ap_pass' minlength='8' maxlength='63' autocomplete='new-password' placeholder='");
+        page += validApPassword(apPassword) ? F("La stå tomt for å beholde passordet") : F("8–63 tegn, uten mellomrom eller æ, ø og å");
+        page += F("'></div><div id='home'><label>WiFi-nettverk</label><select name='ssid'>");
 
         const String savedSsid = wifiPreferences.getString("ssid", "");
         const int count = WiFi.scanNetworks();
@@ -131,7 +160,7 @@ namespace
         WiFi.scanDelete();
         page += F("</select><label>Passord</label><input name='password' type='password' autocomplete='current-password' placeholder='");
         page += savedSsid.isEmpty() ? F("WiFi-passord") : F("La stå tomt for å beholde lagret passord");
-        page += F("'>");
+        page += F("'></div>");
 
         page += F("<fieldset><legend>Enhetsoppsett</legend><label>Antall fat</label><select name='keg_count'>");
         for (size_t count = 1; count <= MAX_KEGS; count++)
@@ -165,8 +194,8 @@ namespace
         page += F("<label class='toggle'><input type='checkbox' name='feature_history'");
         if (isHistoryFeatureEnabled()) page += F(" checked");
         page += F("> Forbrukshistorikk</label>");
-        page += F("<label class='toggle'><input type='checkbox' name='feature_remote'");
-        if (isRemoteFeatureEnabled()) page += F(" checked");
+        page += F("<div id='remote'><label class='toggle'><input type='checkbox' name='feature_remote'");
+        if (isRemoteFeatureEnabled() && isRemoteConfigured()) page += F(" checked");
         page += F("> Cloudflare Remote</label>");
         page += F("<label>Remote enhets-ID</label><input name='remote_id' maxlength='32' value='");
         page += escapeHtml(getRemoteDeviceId());
@@ -177,7 +206,7 @@ namespace
         page += F("<label>Remote enhetsnøkkel</label><input name='remote_token' type='password' maxlength='128' autocomplete='new-password' placeholder='");
         page += getRemoteToken().isEmpty() ? F("Lim inn enhetsnøkkel") : F("La stå tomt for å beholde lagret nøkkel");
         page += F("'><p class='note'>URL og enhetsnøkkel opprettes i Cloudflare-oppsettet. Nøkkelen vises aldri etter lagring.</p>");
-        page += F("<label>OTA-brukernavn</label><input name='ota_user' maxlength='32' value='");
+        page += F("</div><label>OTA-brukernavn</label><input name='ota_user' maxlength='32' value='");
         page += escapeHtml(getOtaUsername());
         page += F("' autocomplete='username'>");
         page += F("<label>OTA-passord</label><input name='ota_password' type='password' minlength='8' maxlength='64' autocomplete='new-password' placeholder='");
@@ -187,7 +216,22 @@ namespace
         page += F("<button type='submit'>Lagre og koble til</button></form>");
         if (!portalActive)
             page += F("<a href='/settings'>Tilbake til innstillinger</a>");
-        page += F("</div></main></body></html>");
+        page += F(R"html(</div></main><script>
+const mode = document.getElementById('mode');
+function showMode() {
+  const direct = mode.value === 'direct';
+  document.getElementById('direct').hidden = !direct;
+  document.getElementById('home').hidden = direct;
+  document.getElementById('remote').hidden = direct;
+  mode.form.ssid.required = !direct;
+  mode.form.ap_pass.disabled = !direct;
+  mode.form.ap_pass.required = direct && !mode.form.ap_pass.placeholder.startsWith('La stå');
+  mode.form.password.disabled = direct;
+  mode.form.ssid.disabled = direct;
+}
+mode.onchange = showMode;
+showMode();
+</script></body></html>)html");
         return page;
     }
 
@@ -200,6 +244,22 @@ namespace
 void wifiSetupBegin()
 {
     wifiPreferences.begin("wifi", false);
+    if (wifiPreferences.getBool("direct", false))
+    {
+        const String password = wifiPreferences.getString("ap_pass", "");
+        const String name = directName();
+        if (validApPassword(password) && WiFi.mode(WIFI_AP) &&
+            WiFi.softAP(name.c_str(), password.c_str()))
+        {
+            directActive = true;
+            Serial.println("Nettverk: " + name);
+            Serial.println("IP: " + WiFi.softAPIP().toString());
+            startMdns();
+            return;
+        }
+        startPortal();
+        return;
+    }
     const String ssid = wifiPreferences.getString("ssid", "");
     const String password = wifiPreferences.getString("password", "");
 
@@ -246,16 +306,29 @@ void wifiSetupRegisterRoutes(AsyncWebServer& server)
 
     server.on("/wifi/save", HTTP_POST, [](AsyncWebServerRequest* request)
     {
-        if (!request->hasParam("ssid", true))
+        const bool direct = request->hasParam("mode", true) &&
+                            request->getParam("mode", true)->value() == "direct";
+        if (!direct && !request->hasParam("ssid", true))
             return request->send(400, "text/plain; charset=utf-8", "Mangler nettverksnavn");
 
-        String ssid = request->getParam("ssid", true)->value();
+        String ssid = direct ? String() : request->getParam("ssid", true)->value();
+        String apPassword;
+        if (direct)
+        {
+            if (request->hasParam("ap_pass", true))
+                apPassword = request->getParam("ap_pass", true)->value();
+            if (apPassword.isEmpty())
+                apPassword = wifiPreferences.getString("ap_pass", "");
+            if (!validApPassword(apPassword))
+                return request->send(400, "text/plain; charset=utf-8",
+                                     "Velg et WiFi-passord på 8–63 tegn uten mellomrom eller æ, ø og å.");
+        }
         String password;
         if (request->hasParam("password", true))
             password = request->getParam("password", true)->value();
         ssid.trim();
 
-        if (ssid.isEmpty() || ssid.length() > 32 || password.length() > 63)
+        if (!direct && (ssid.isEmpty() || ssid.length() > 32 || password.length() > 63))
             return request->send(400, "text/plain; charset=utf-8", "Ugyldig nettverksnavn eller passord");
 
         const String savedSsid = wifiPreferences.getString("ssid", "");
@@ -295,15 +368,14 @@ void wifiSetupRegisterRoutes(AsyncWebServer& server)
             otaPassword = request->getParam("ota_password", true)->value();
         otaUser.trim();
         otaPassword.trim();
-        const bool otaPasswordAvailable = !otaPassword.isEmpty() || isOtaConfigured();
         if (otaUser.isEmpty() || otaUser.length() > 32 ||
-            otaPassword.length() > 64 || !otaPasswordAvailable ||
+            otaPassword.length() > 64 ||
             (!otaPassword.isEmpty() && otaPassword.length() < 8))
             return request->send(400, "text/plain; charset=utf-8",
                                  "OTA krever brukernavn og et passord på minst 8 tegn");
 
         const bool tokenAvailable = !remoteToken.isEmpty() || !getRemoteToken().isEmpty();
-        if (remoteEnabled &&
+        if (!direct && remoteEnabled &&
             (remoteId.isEmpty() || remoteId.length() > 32 ||
              !remoteUrl.startsWith("https://") || remoteUrl.length() > 200 ||
              !tokenAvailable || remoteToken.length() > 128))
@@ -312,14 +384,26 @@ void wifiSetupRegisterRoutes(AsyncWebServer& server)
                                  "Remote krever gyldig enhets-ID, HTTPS Worker-URL og enhetsnøkkel");
         }
 
-        wifiPreferences.putString("ssid", ssid);
-        wifiPreferences.putString("password", password);
-        saveDeviceFeatures(kegCount, temperatureEnabled, historyEnabled, remoteEnabled,
+        if (direct)
+        {
+            if (!wifiPreferences.putString("ap_pass", apPassword))
+                return request->send(500, "text/plain", "Kunne ikke lagre WiFi-passord");
+        }
+        else
+        {
+            wifiPreferences.putString("ssid", ssid);
+            wifiPreferences.putString("password", password);
+            saveRemoteConfiguration(remoteId, remoteUrl, remoteToken);
+        }
+        wifiPreferences.putBool("direct", direct);
+        saveDeviceFeatures(kegCount, temperatureEnabled, historyEnabled,
+                           direct ? isRemoteFeatureEnabled() : remoteEnabled,
                            pressure1Enabled, pressure2Enabled);
-        saveRemoteConfiguration(remoteId, remoteUrl, remoteToken);
         saveOtaCredentials(otaUser, otaPassword);
+        const String next = direct ? "Koble til " + directName() + " og åpne http://kegsense.local eller http://192.168.4.1"
+                                   : String("Koble til hjemmenettverket og åpne http://kegsense.local");
         request->send(200, "text/html; charset=utf-8",
-            buildPortalPage("Innstillingene er lagret. KegSense starter på nytt. Koble tilbake til hjemmenettverket og åpne http://kegsense.local"));
+                      "<meta charset='utf-8'>KegSense starter på nytt. " + next);
         restartPending = true;
         restartAt = millis();
     });
@@ -328,6 +412,8 @@ void wifiSetupRegisterRoutes(AsyncWebServer& server)
     {
         wifiPreferences.remove("ssid");
         wifiPreferences.remove("password");
+        wifiPreferences.remove("direct");
+        wifiPreferences.remove("ap_pass");
         request->send(200, "text/plain; charset=utf-8",
                       "WiFi er slettet. KegSense starter oppsettsmodus...");
         restartPending = true;
@@ -352,4 +438,9 @@ void wifiSetupLoop()
 bool wifiSetupIsPortalActive()
 {
     return portalActive;
+}
+
+bool wifiDirectActive()
+{
+    return directActive;
 }

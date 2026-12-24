@@ -226,7 +226,7 @@ body{
 
 &nbsp; • &nbsp;
 
-📶 <span id="wifi">...</span> dBm
+📶 <span id="wifi">...</span>
 
 &nbsp; • &nbsp;
 
@@ -506,7 +506,15 @@ async function update()
         document.getElementById(
             "wifi"
         ).innerHTML =
-            data.wifiRSSI;
+            data.direct ? "Direkte" : data.wifiRSSI + " dBm";
+
+        if (data.direct && data.historyEnabled && !data.timeReady)
+        {
+            await fetch("/clock", {
+                method: "POST",
+                body: new URLSearchParams({epoch: Math.floor(Date.now() / 1000)})
+            }).catch(() => {});
+        }
 
         document.getElementById(
             "local-ip"

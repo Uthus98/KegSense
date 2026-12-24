@@ -98,13 +98,17 @@ Replace `COM3` with the serial port used by your computer.
 
 1. Power the ESP32 and join the `KegSense-Setup` Wi-Fi network.
 2. Wait for the captive portal or open `http://192.168.4.1`.
-3. Select a 2.4 GHz Wi-Fi network and enter its password.
+3. Select **Hjemme-WiFi** for a 2.4 GHz network or **Direkte tilkobling** to
+   use the ESP32 as a standalone access point. Set a password for the chosen network.
 4. Choose one or two active kegs.
 5. Enable temperature, history and Cloudflare Remote as required.
-6. Create a private OTA password of at least eight characters. OTA remains
+6. For OTA updates, create a private password of at least eight characters. OTA remains
    disabled until this password has been saved.
 7. Save the configuration, reconnect to the local network and open
-   `http://kegsense.local`.
+   `http://kegsense.local`. In direct mode, join the displayed `KegSense-XXXXXX`
+   network and open `http://kegsense.local` or `http://192.168.4.1`. Open the dashboard after each reboot
+   to set the clock for history from your browser. Cloudflare Remote requires
+   internet access. Use **Setup** to switch modes.
 8. Open **Settings** and calibrate each enabled scale using a known mass.
 
 The dashboard also displays the device IP address, which can be used when mDNS

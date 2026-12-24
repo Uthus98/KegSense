@@ -7,6 +7,7 @@
 #include "kegmanager.h"
 #include "weight.h"
 #include "settings.h"
+#include "wifi_setup.h"
 
 namespace
 {
@@ -195,7 +196,14 @@ void historyBegin()
         loadArchive(i);
 
     // Norsk tid, inkludert automatisk sommer-/vintertid.
-    configTzTime("CET-1CEST,M3.5.0,M10.5.0/3", "pool.ntp.org", "time.nist.gov");
+    const char* timezone = "CET-1CEST,M3.5.0,M10.5.0/3";
+    if (wifiDirectActive())
+    {
+        setenv("TZ", timezone, 1);
+        tzset();
+    }
+    else
+        configTzTime(timezone, "pool.ntp.org", "time.nist.gov");
 }
 
 void historyLoop()

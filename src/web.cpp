@@ -76,6 +76,24 @@ void webBegin()
     server.on("/api/calibration/clear", HTTP_POST, handleCalibrationClear);
     server.on("/pressure/calibrate", HTTP_POST, handlePressureCalibration);
     wifiSetupRegisterRoutes(server);
+    server.on("/clock", HTTP_POST, [](AsyncWebServerRequest* request)
+    {
+        if (!wifiDirectActive() || !isHistoryFeatureEnabled() ||
+            !request->hasParam("epoch", true))
+            return request->send(400);
+        const String epoch = request->getParam("epoch", true)->value();
+        char* end = nullptr;
+        const long seconds = strtol(epoch.c_str(), &end, 10);
+        if (*end || seconds < 1704067200L || seconds >= 2145916800L)
+            return request->send(400);
+        if (time(nullptr) < 1704067200L)
+        {
+            const timeval now{static_cast<time_t>(seconds), 0};
+            if (settimeofday(&now, nullptr) != 0)
+                return request->send(500);
+        }
+        request->send(204);
+    });
 
     server.begin();
 
@@ -133,8 +151,10 @@ static void handleApi(AsyncWebServerRequest *request)
 
     doc["device"] = DEVICE_NAME;
     doc["version"] = VERSION;
-    doc["wifiRSSI"] = WiFi.RSSI();
-    doc["localIP"] = WiFi.localIP().toString();
+    doc["direct"] = wifiDirectActive();
+    if (!wifiDirectActive())
+        doc["wifiRSSI"] = WiFi.RSSI();
+    doc["localIP"] = (wifiDirectActive() ? WiFi.softAPIP() : WiFi.localIP()).toString();
     doc["uptime"] = millis() / 1000;
     doc["timeReady"] = isHistoryTimeReady();
     doc["temperatureEnabled"] = isTemperatureFeatureEnabled();
