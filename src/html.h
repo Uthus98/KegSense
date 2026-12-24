@@ -393,6 +393,13 @@ function buildKegCard(keg)
 
         <div class="info">
 
+            ${keg.pressureEnabled ? `
+            <div class="row">
+                <div class="label">Trykk</div>
+                <div class="value">${Number.isFinite(keg.pressureBar) ? keg.pressureBar.toFixed(1) : "--"} bar</div>
+            </div>
+            ` : ""}
+
             <div class="row">
 
                 <div class="label">

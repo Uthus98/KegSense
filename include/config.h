@@ -45,6 +45,7 @@ constexpr float BEER_DENSITY = 0.997f;
 //=========================
 
 constexpr uint8_t TEMP_SENSOR_PIN = 13;
+constexpr uint8_t PRESSURE_SENSOR_PINS[MAX_KEGS] = {35, 34};
 
 //=========================
 // KegSense Remote

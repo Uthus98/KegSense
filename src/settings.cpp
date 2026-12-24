@@ -11,6 +11,7 @@ namespace
 {
     size_t activeKegCount = MAX_KEGS;
     bool temperatureFeatureEnabled = true;
+    bool pressureFeatureEnabled[MAX_KEGS] = {};
     bool historyFeatureEnabled = true;
     bool remoteFeatureEnabled = true;
     String remoteDeviceId;
@@ -94,6 +95,8 @@ void settingsBegin()
         static_cast<size_t>(prefs.getUChar("keg_count", MAX_KEGS)),
         static_cast<size_t>(1), MAX_KEGS);
     temperatureFeatureEnabled = prefs.getBool("feature_temp", true);
+    pressureFeatureEnabled[0] = prefs.getBool("pressure_1", false);
+    pressureFeatureEnabled[1] = prefs.getBool("feature_press", false);
     historyFeatureEnabled = prefs.getBool("feature_history", true);
     remoteFeatureEnabled = prefs.getBool("feature_remote", true);
     remoteDeviceId = prefs.getString("remote_id", REMOTE_DEVICE_ID);
@@ -118,6 +121,11 @@ bool isTemperatureFeatureEnabled()
     return temperatureFeatureEnabled;
 }
 
+bool isPressureFeatureEnabled(size_t index)
+{
+    return index < MAX_KEGS && pressureFeatureEnabled[index];
+}
+
 bool isHistoryFeatureEnabled()
 {
     return historyFeatureEnabled;
@@ -129,15 +137,20 @@ bool isRemoteFeatureEnabled()
 }
 
 void saveDeviceFeatures(size_t kegCount, bool temperatureEnabled,
-                        bool historyEnabled, bool remoteEnabled)
+                        bool historyEnabled, bool remoteEnabled,
+                        bool pressure1Enabled, bool pressure2Enabled)
 {
     activeKegCount = constrain(kegCount, static_cast<size_t>(1), MAX_KEGS);
     temperatureFeatureEnabled = temperatureEnabled;
+    pressureFeatureEnabled[0] = pressure1Enabled;
+    pressureFeatureEnabled[1] = pressure2Enabled;
     historyFeatureEnabled = historyEnabled;
     remoteFeatureEnabled = remoteEnabled;
 
     prefs.putUChar("keg_count", static_cast<uint8_t>(activeKegCount));
     prefs.putBool("feature_temp", temperatureFeatureEnabled);
+    prefs.putBool("pressure_1", pressure1Enabled);
+    prefs.putBool("feature_press", pressure2Enabled);
     prefs.putBool("feature_history", historyFeatureEnabled);
     prefs.putBool("feature_remote", remoteFeatureEnabled);
 }

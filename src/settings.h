@@ -13,10 +13,12 @@ void saveScaleTareOffset(int index, long offset);
 
 size_t getActiveKegCount();
 bool isTemperatureFeatureEnabled();
+bool isPressureFeatureEnabled(size_t index);
 bool isHistoryFeatureEnabled();
 bool isRemoteFeatureEnabled();
 void saveDeviceFeatures(size_t kegCount, bool temperatureEnabled,
-                        bool historyEnabled, bool remoteEnabled);
+                        bool historyEnabled, bool remoteEnabled,
+                        bool pressure1Enabled, bool pressure2Enabled);
 
 const String& getRemoteDeviceId();
 const String& getRemoteUrl();

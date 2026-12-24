@@ -5,6 +5,7 @@
 #include "kegmanager.h"
 #include "history.h"
 #include "temperature.h"
+#include "pressure.h"
 #include "remote.h"
 #include "wifi_setup.h"
 
@@ -25,6 +26,7 @@ void setup()
     webBegin();
     historyBegin();
     temperatureBegin();
+    pressureBegin();
     remoteBegin();
 }
 
@@ -33,6 +35,7 @@ void loop()
     weightLoop();
     historyLoop();
     temperatureLoop();
+    pressureLoop();
     remoteLoop();
     wifiSetupLoop();
     webLoop();

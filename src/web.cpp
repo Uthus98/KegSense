@@ -13,6 +13,7 @@
 #include "weight.h"
 #include "history.h"
 #include "temperature.h"
+#include "pressure.h"
 #include "wifi_setup.h"
 
 AsyncWebServer server(80);
@@ -149,6 +150,15 @@ static void handleApi(AsyncWebServerRequest *request)
         JsonObject keg = kegArray.add<JsonObject>();
 
         keg["index"] = i;
+        if (isPressureFeatureEnabled(i))
+        {
+            const float pressureBar = getPressureBar(i);
+            keg["pressureEnabled"] = true;
+            if (isfinite(pressureBar))
+                keg["pressureBar"] = pressureBar;
+            else
+                keg["pressureBar"] = nullptr;
+        }
         keg["name"] = kegs[i].getName();
 
         keg["enabled"] = isScaleEnabled(i);

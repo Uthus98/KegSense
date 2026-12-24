@@ -149,6 +149,19 @@ namespace
         page += F("<label class='toggle'><input type='checkbox' name='feature_temp'");
         if (isTemperatureFeatureEnabled()) page += F(" checked");
         page += F("> Temperaturmåling</label>");
+        for (size_t i = 0; i < MAX_KEGS; ++i)
+        {
+            page += F("<label class='toggle'><input type='checkbox' name='pressure_");
+            page += String(i + 1);
+            page += F("'");
+            if (isPressureFeatureEnabled(i)) page += F(" checked");
+            page += F("> Trykksensor tilkoblet på fat ");
+            page += String(i + 1);
+            page += F(" (GPIO");
+            page += String(PRESSURE_SENSOR_PINS[i]);
+            page += F(")</label>");
+        }
+        page += F("<p class='note'>Bruk en egen spenningsdeler med to 10 kΩ-motstander per sensor.</p>");
         page += F("<label class='toggle'><input type='checkbox' name='feature_history'");
         if (isHistoryFeatureEnabled()) page += F(" checked");
         page += F("> Forbrukshistorikk</label>");
@@ -256,6 +269,8 @@ void wifiSetupRegisterRoutes(AsyncWebServer& server)
             return request->send(400, "text/plain; charset=utf-8", "Ugyldig antall fat");
 
         const bool temperatureEnabled = request->hasParam("feature_temp", true);
+        const bool pressure1Enabled = request->hasParam("pressure_1", true);
+        const bool pressure2Enabled = request->hasParam("pressure_2", true);
         const bool historyEnabled = request->hasParam("feature_history", true);
         const bool remoteEnabled = request->hasParam("feature_remote", true);
 
@@ -299,7 +314,8 @@ void wifiSetupRegisterRoutes(AsyncWebServer& server)
 
         wifiPreferences.putString("ssid", ssid);
         wifiPreferences.putString("password", password);
-        saveDeviceFeatures(kegCount, temperatureEnabled, historyEnabled, remoteEnabled);
+        saveDeviceFeatures(kegCount, temperatureEnabled, historyEnabled, remoteEnabled,
+                           pressure1Enabled, pressure2Enabled);
         saveRemoteConfiguration(remoteId, remoteUrl, remoteToken);
         saveOtaCredentials(otaUser, otaPassword);
         request->send(200, "text/html; charset=utf-8",

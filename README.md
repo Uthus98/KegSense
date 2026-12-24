@@ -15,6 +15,7 @@ available remotely through an installable web app.
 - Four 3-wire load cells and one HX711 module per scale
 - Remaining volume in litres and percent
 - DS18B20 kegerator temperature monitoring
+- Optional pressure monitoring for each keg, displayed in bar
 - Up to 62 days of local consumption history
 - Captive Wi-Fi setup portal with selectable features
 - Local dashboard at `http://kegsense.local`
@@ -42,11 +43,25 @@ The current schematic and firmware on `v2-refactor` use the same assignments:
 | Scale 2 data | GPIO 16 | HX711 DT/DOUT |
 | Scale 2 clock | GPIO 17 | HX711 SCK |
 | Temperature data | GPIO 13 | DS18B20 DATA |
+| Keg 1 pressure | GPIO 35 | Sensor output via voltage divider |
+| Keg 2 pressure | GPIO 34 | Sensor output via voltage divider |
 | Sensor supply | 3V3 | HX711/DS18B20 VCC |
 | Common ground | GND | HX711/DS18B20 GND |
 
 Disconnect USB power before changing wiring. Check for a short between 3.3 V
 and GND before powering the board.
+
+### Optional pressure sensors
+
+For each 0–5 bar sensor with a 0.5–4.5 V output, use a separate voltage
+divider. Connect the output through a 10 kΩ resistor to the assigned GPIO
+and a second 10 kΩ resistor from that GPIO to ground. Use a common ground
+and power the sensor within its rated supply range.
+
+In `/wifi`, tick **Trykksensor tilkoblet** for each connected sensor.
+The dashboard shows pressure on the corresponding keg card. Both inputs
+use the bench calibration in [pressure.cpp](src/pressure.cpp). Check each
+sensor against a gauge before relying on its readings.
 
 ## Documentation
 
